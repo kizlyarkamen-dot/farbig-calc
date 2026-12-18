@@ -1,6 +1,6 @@
 ﻿// Офлайн-режим: файлы сайта, шрифты и библиотека Excel кладутся в кэш.
 // При изменении файлов сайта увеличьте номер версии, чтобы телефоны получили обновление.
-const VERSION = "farbig-v3";
+const VERSION = "farbig-v4";
 const FILES = [
   "./", "manifest.webmanifest", "privacy.html", "help/",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
