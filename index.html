@@ -951,13 +951,14 @@ function opsBox(r){
     <p class="res" data-res="ops">${opsRes(r)}</p>
     <div class="op-add"><select data-op-work aria-label="Работа для откосов"><option value="other">Откосы — без расчёта материала</option>${opts}</select><button class="mini dark" data-op-to-works>+ Откосы в работы</button></div></div>`;
 }
-/* Участки: ниша или часть комнаты добавляет площадь, выступ или короб вычитает; периметр растёт на 2 × глубину */
+/* Прямоугольный участок со стороны стены: ниша прибавляет площадь, выступ вычитает.
+   Независимо от типа периметр растёт на 2 × глубину, а углы — на 2 внутренних и 2 наружных. */
 function segAdd(r){
-  let a=0,p=0;
-  for(const s of r.segs||[]){ const l=num(s.l),d=num(s.d),n=num(s.n)>0?num(s.n):1; if(l>0&&d>0){a+=(s.t==="sub"?-1:1)*l*d*n;p+=2*d*n} }
-  return {a,p};
+  let a=0,p=0,count=0;
+  for(const s of r.segs||[]){ const l=num(s.l),d=num(s.d),n=num(s.n)>0?num(s.n):1; if(l>0&&d>0){a+=(s.t==="sub"?-1:1)*l*d*n;p+=2*d*n;count+=n} }
+  return {a,p,count};
 }
-function segsRes(r){ const s=segAdd(r); return s.p?`Участки: площадь ${s.a>=0?"+":"−"}${fmt(Math.abs(s.a))} м² · периметр +${fmt(s.p)} м`:"Длина — сторона, которой участок примыкает к комнате, глубина — насколько он уходит в сторону."; }
+function segsRes(r){ const s=segAdd(r); return s.p?`Участки: площадь ${s.a>=0?"+":"−"}${fmt(Math.abs(s.a))} м² · периметр +${fmt(s.p)} м · внутренних углов +${fmt(2*s.count)} · наружных +${fmt(2*s.count)}`:"Длина — сторона, которой участок примыкает к комнате, глубина — насколько он уходит в сторону."; }
 function segsBox(r){
   return `<div class="room-sub" data-sub="segs"><h4>Ниши, выступы, Г-образная часть</h4>
     ${(r.segs||[]).map((s,i)=>`<div class="sg-row" data-i="${i}">
@@ -966,6 +967,7 @@ function segsBox(r){
       <button class="x" data-sg-del aria-label="Удалить участок">×</button></div>`).join("")}
     <div class="op-add"><button class="mini" data-sg-add>+ Участок</button></div>
     <p class="res" data-res="segs">${segsRes(r)}</p>
+    <p class="hint">Авторасчёт углов предполагает отдельные прямоугольные ниши и выступы во всю высоту стены, не затрагивающие существующие углы. Количество — целое. Для Г-образных комнат, угловых и неполновысотных участков уточните длины углов в работах вручную.</p>
     ${!(num(r.len)>0&&num(r.wid)>0)?`<p class="hint">Укажите длину и ширину основной части комнаты — участки прибавятся к ней.</p>`:""}</div>`;
 }
 function roomsTotal(){
@@ -1164,25 +1166,26 @@ function roomVolume(roomName,src){
   return {v:r2(list.reduce((s,r)=>s+(num(r[key])>0?num(r[key]):0),0)),label:rs.length?rs[0].name:ALL_ROOMS};
 }
 /* ================= Технология: работы считаются сами по размерам помещений =================
-   Шаг схемы: [вид работы, откуда объём, подпись, параметр]. Объём: W — стены, F — пол/потолок, C — углы, P — периметр. */
+   Шаг схемы: [вид работы, откуда объём, подпись, параметр]. Объём: W — стены, F — пол/потолок, CI — внутренние углы, CO — наружные, CP — примыкания к потолку, P — периметр. */
+const TECH_CORNER_STEPS=[["fb_corner","CI","Внутренние углы"],["fb_corner","CO","Наружные углы"],["fb_corner","CP","Примыкания к потолку"]];
 const TECH_SCHEMES={
   k3:{n:"К3: стеклохолст на шпатлёвку (полный цикл)",steps:[
     ["fb_cover","F","Укрывка"],["fb_sand_plaster","W","Стены"],["fb_primer","W","Стены",150],["fb_pigment","W","Стены"],
-    ["fb_corner","C","Углы и примыкания"],["fb_base","W","Стены",1],["fb_sand_base","W","Стены"],["fb_primer","W","Стены, перед холстом",150],
+    ...TECH_CORNER_STEPS,["fb_base","W","Стены",1],["fb_sand_base","W","Стены"],["fb_primer","W","Стены, перед холстом",150],
     ["fb_glass","W","Стены"],["fb_finish","W","Стены",1.3],["fb_sand_finish","W","Стены"],["fb_primer","W","Стены, перед окраской",150],
     ["fb_primer_paint","W","Стены"],["paint_walls","W","Стены"]]},
   glue:{n:"Стеклохолст на клей + СуКуш",steps:[
     ["fb_cover","F","Укрывка"],["fb_sand_plaster","W","Стены"],["fb_primer","W","Стены",150],
-    ["fb_corner","C","Углы и примыкания"],["fb_base","W","Стены",1],["fb_sand_base","W","Стены"],["fb_glass_glue","W","Стены"],
+    ...TECH_CORNER_STEPS,["fb_base","W","Стены",1],["fb_sand_base","W","Стены"],["fb_glass_glue","W","Стены"],
     ["fb_finish","W","Стены",1.3],["fb_sand_finish","W","Стены"],["fb_primer","W","Стены, перед окраской",150],
     ["fb_primer_paint","W","Стены"],["paint_walls","W","Стены"]]},
   plain:{n:"Без стеклохолста: база → финиш → покраска",steps:[
     ["fb_cover","F","Укрывка"],["fb_sand_plaster","W","Стены"],["fb_primer","W","Стены",150],["fb_pigment","W","Стены"],
-    ["fb_corner","C","Углы и примыкания"],["fb_base","W","Стены",1],["fb_sand_base","W","Стены"],["fb_primer","W","Стены, перед финишем",150],
+    ...TECH_CORNER_STEPS,["fb_base","W","Стены",1],["fb_sand_base","W","Стены"],["fb_primer","W","Стены, перед финишем",150],
     ["fb_finish","W","Стены",1.3],["fb_sand_finish","W","Стены"],["fb_primer","W","Стены, перед окраской",150],
     ["fb_primer_paint","W","Стены"],["paint_walls","W","Стены"]]},
   finish:{n:"Только финиш и покраска (основание готово)",steps:[
-    ["fb_cover","F","Укрывка"],["fb_primer","W","Стены",150],["fb_corner","C","Углы и примыкания"],
+    ["fb_cover","F","Укрывка"],["fb_primer","W","Стены",150],...TECH_CORNER_STEPS,
     ["fb_finish","W","Стены",1.3],["fb_sand_finish","W","Стены"],["fb_primer","W","Стены, перед окраской",150],
     ["fb_primer_paint","W","Стены"],["paint_walls","W","Стены"]]},
 };
@@ -1191,11 +1194,25 @@ const TECH_CEIL=[["fb_primer","F","Потолок",150],["fb_base","F","Пото
 const TECH_DEF={auto:true,scheme:"k3",ceil:false,gkl:false,mold:false,coats:2};
 const PAINT_TYPES=["paint_walls","paint_ceiling","paint_molding"];
 function techState(){ if(!S.tech) S.tech={...TECH_DEF,auto:false}; return S.tech; }
+function roomCornerVolumes(r){
+  const H=num(r.height)>0?num(r.height):num(S.height);
+  const P=num(r.perimeter)>0?num(r.perimeter):0;
+  if(!(H>0)||!(num(r.walls)>0||P>0)) return {CI:0,CO:0,CP:0};
+  /* Основная прямоугольная комната имеет 4 внутренних угла.
+     Каждый отдельный полновысотный прямоугольный участок в середине стены
+     (ниша или выступ) добавляет 2 внутренних и 2 наружных вертикальных угла.
+     Потолочное примыкание берём из текущего периметра: он уже учитывает участки. */
+  const count=num(r.len)>0&&num(r.wid)>0?segAdd(r).count:0;
+  return {CI:(4+2*count)*H,CO:2*count*H,CP:P};
+}
 function techVolumes(){
-  const t=roomsTotal(); let corners=0;
-  /* Углы: 4 вертикальных угла × высота + примыкание стен к потолку (периметр) */
-  for(const r of S.rooms){ const H=num(r.height)>0?num(r.height):num(S.height); if(H>0&&num(r.walls)>0) corners+=4*H+(num(r.perimeter)>0?num(r.perimeter):0); }
-  return {W:r2(t.walls),F:r2(t.floor),C:r2(corners),P:r2(t.perimeter)};
+  const t=roomsTotal(), corners={CI:0,CO:0,CP:0};
+  for(const r of S.rooms){
+    const c=roomCornerVolumes(r);
+    for(const k of Object.keys(corners)) corners[k]+=c[k];
+  }
+  for(const k of Object.keys(corners)) corners[k]=r2(corners[k]);
+  return {W:r2(t.walls),F:r2(t.floor),...corners,C:r2(corners.CI+corners.CO+corners.CP),P:r2(t.perimeter)};
 }
 function buildTechWorks(T=techState()){
   const V=techVolumes();
@@ -1206,7 +1223,8 @@ function buildTechWorks(T=techState()){
   if(T.mold) steps.push(["paint_molding","P","Молдинги, плинтусы"]);
   const coats=num(T.coats)>0?num(T.coats):2;
   return steps.filter(([type,src])=>CAT[type]&&V[src]>0).map(([type,src,room,p])=>({id:uid(),type,room,qty:V[src],
-    p:PAINT_TYPES.includes(type)?coats:(p??CAT[type].param?.def),auto:true}));
+    p:PAINT_TYPES.includes(type)?coats:(p??CAT[type].param?.def),auto:true,
+    ...(type==="fb_corner"&&["CI","CO","CP"].includes(src)?{cornerKind:src}:{})}));
 }
 /* В режиме «Авто» работы схемы пересобираются; добавленные вручную строки остаются после них */
 function applyTech(){ if(techState().auto) S.works=[...buildTechWorks(),...S.works.filter(w=>!w.auto)]; }
@@ -1219,7 +1237,7 @@ function autoOff(){
 }
 function renderTechSum(){
   const el=$("#tech-sum"); if(!el) return; const V=techVolumes();
-  el.innerHTML=S.rooms.length?`Объёмы из помещений: стены <b>${fmt(V.W)} м²</b> · пол и потолок <b>${fmt(V.F)} м²</b> · углы <b>${fmt(V.C)} м.п.</b> (4 угла × высота + примыкание к потолку) · периметр <b>${fmt(V.P)} м</b>`
+  el.innerHTML=S.rooms.length?`Объёмы из помещений: стены <b>${fmt(V.W)} м²</b> · пол и потолок <b>${fmt(V.F)} м²</b> · углы и примыкания <b>${fmt(V.C)} м.п.</b> (внутренние вертикальные <b>${fmt(V.CI)}</b>, наружные вертикальные <b>${fmt(V.CO)}</b>, примыкания к потолку <b>${fmt(V.CP)}</b> м.п.) · периметр <b>${fmt(V.P)} м</b>${V.CO>0?" · Для наружных углов объём выделен отдельно; нормы и материалы пока берутся из общей позиции «Малярный уголок».":""}`
     :"Добавьте помещения с размерами — объёмы работ возьмутся из них.";
 }
 function renderTech(){
@@ -1455,13 +1473,14 @@ function totalLines(m){
 }
 const signRub=v=>v<0?"−"+rub(-v):rub(v);
 /* Разбивка по помещениям: работа в конкретной комнате — целиком ей, работа на все помещения — по долям
-   стен (м.п. — периметра, укрывка и потолок — пола). Материалы — пропорционально работам, ориентировочно. */
+   стен (м.п. — периметра, автоуглы — соответствующих длин, укрывка и потолок — пола). Материалы — пропорционально работам, ориентировочно. */
 function roomShares(w,c){
   const nm=String(w.room||"").trim().toLowerCase();
   const one=S.rooms.findIndex(r=>nm&&String(r.name||"").trim().toLowerCase()===nm);
   if(one>=0) return S.rooms.map((r,i)=>i===one?1:0);
   const key=c.unit==="м.п."?"perimeter":(w.type==="fb_cover"||w.type==="paint_ceiling"||/потол/i.test(w.room||""))?"floor":"walls";
-  const v=S.rooms.map(r=>num(r[key])>0?num(r[key]):0), t=v.reduce((a,b)=>a+b,0);
+  const cornerKind=w.type==="fb_corner"&&["CI","CO","CP"].includes(w.cornerKind)?w.cornerKind:null;
+  const v=S.rooms.map(r=>cornerKind?roomCornerVolumes(r)[cornerKind]:(num(r[key])>0?num(r[key]):0)), t=v.reduce((a,b)=>a+b,0);
   return t>0?v.map(x=>x/t):null;
 }
 function roomSplit(m){
